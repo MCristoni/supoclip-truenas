@@ -20,7 +20,7 @@ Os exemplos usam o pool `MIRROR 4TB POOL`, a pasta `/mnt/MIRROR 4TB POOL/supocli
 
 | Container | App no TrueNAS | Função | Porta |
 |---|---|---|---|
-| ollama-gpu | `ollama-gpu` ([`ollama.yaml`](ollama.yaml)) | LLM que escolhe os clipes (`qwen3:4b` na GTX 1060) | 30068 |
+| ollama-gpu | `ollama-gpu` ([`ollama.yaml`](ollama.yaml)) | LLM que escolhe os clipes (`qwen3:4b-instruct-2507-q4_K_M` na GTX 1060) | 30068 |
 | supoclip-frontend | `supoclip` | Interface web (Next.js) | 3107 |
 | supoclip-backend | `supoclip` | API (FastAPI); o navegador envia os vídeos direto para ela | 8000 |
 | supoclip-worker | `supoclip` | Download, Whisper, chamada ao LLM, render | — |
@@ -41,9 +41,12 @@ worker chega ao Ollama por `host.docker.internal:30068`.
 | Modelos do Ollama | `/mnt/MIRROR 4TB POOL/ollama` |
 
 **Dimensionamento (15 GiB de RAM, 8 núcleos, GTX 1060 6 GB):** o `gpt-oss:20b` do guia oficial
-(~14 GB) não cabe; use o `qwen3:4b`. O SupoClip pede as respostas ao Ollama por chamada de
-ferramentas, então o modelo precisa suportar *tools*: o `qwen3` suporta, o `gemma3` não. O
-Whisper `small` roda na CPU e usa ~2 GB de RAM enquanto transcreve.
+(~14 GB) não cabe; use o `qwen3:4b-instruct-2507-q4_K_M`. O SupoClip pede as respostas ao Ollama
+por chamada de ferramentas, então o modelo precisa suportar *tools*: o `qwen3` suporta, o
+`gemma3` não. Use a variante **instruct** (sem "pensamento"): o `qwen3:4b` comum escreve um bloco
+`<think>` enorme antes de cada resposta e estoura o limite fixo de 600 s por janela de análise do
+SupoClip (`AI analysis exceeded the 600s time budget`). O Whisper `small` roda na CPU e usa
+~2 GB de RAM enquanto transcreve.
 
 ## 1. Ollama com a GPU (app customizado)
 
@@ -57,8 +60,8 @@ Detalhes e o histórico dos testes em [`docs/ollama-gtx1060.md`](docs/ollama-gtx
    [`ollama.yaml`](ollama.yaml).
 5. Baixe o modelo e confira que ele foi para a GPU (shell como root):
    ```bash
-   docker exec ollama-gpu ollama pull qwen3:4b
-   docker exec ollama-gpu sh -c 'ollama run qwen3:4b "Say ok" && ollama ps'
+   docker exec ollama-gpu ollama pull qwen3:4b-instruct-2507-q4_K_M
+   docker exec ollama-gpu sh -c 'ollama run qwen3:4b-instruct-2507-q4_K_M "Say ok" && ollama ps'
    ```
    O `ollama ps` deve mostrar `100% GPU` (~5,1 GB). Se aparecer uma parte em CPU, baixe
    `OLLAMA_CONTEXT_LENGTH` para `12288` (**Edit**).
@@ -89,7 +92,7 @@ O kit chega ao NAS pelo Syncthing (`P:\supoclip-truenas` → `Projects/supoclip-
 ## 4. Build e geração do YAML
 
 ```bash
-bash "/mnt/MIRROR 4TB POOL/supoclip/truenas/setup.sh" --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b --whisper small
+bash "/mnt/MIRROR 4TB POOL/supoclip/truenas/setup.sh" --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
 ```
 O script:
 - cria `data/{postgres,redis,uploads,clips,whisper-cache}`;
@@ -116,7 +119,7 @@ Opções: `--model`, `--whisper`, `--frontend-port 3107`, `--backend-port 8000`,
 
 ```bash
 docker ps --filter name=supoclip --format 'table {{.Names}}\t{{.Status}}'
-docker exec supoclip-worker curl -s http://host.docker.internal:30068/api/tags | grep -o '"qwen3:4b"'
+docker exec supoclip-worker curl -s http://host.docker.internal:30068/api/tags | grep -o '"qwen3:4b-instruct-2507-q4_K_M"'
 curl -sf http://192.168.18.18:8000/health/db && echo " backend ok"
 ```
 Abra **http://192.168.18.18:3107**, crie a conta e teste primeiro com um vídeo curto,
@@ -130,7 +133,7 @@ cd "/mnt/MIRROR 4TB POOL/supoclip/src"
 docker exec supoclip-postgres pg_dump -U supoclip supoclip > ../backup-$(date +%F).sql
 git pull
 rsync -a "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ../truenas/
-bash ../truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b --whisper small
+bash ../truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
 ```
 Depois, **Apps → supoclip → Edit → Save** (sem mudar nada) para recriar os containers com as
 imagens novas. O `init.sql` só roda na primeira subida do banco: migrations novas em
@@ -148,6 +151,15 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
   Postgres para em "init.sql: Permission denied" (fica *unhealthy* e o TrueNAS apaga o app) e o
   frontend reinicia em loop com "EACCES: scandir '/app/public/blog'". O `setup.sh` roda
   `chmod -R a+rX src` antes do build; rode-o de novo depois de todo `git pull`.
+- **"AI analysis exceeded the 600s time budget".** O limite de 600 s por janela (e 1800 s no total)
+  é fixo no código do SupoClip (`backend/src/ai.py`). Modelos que "pensam" (`qwen3:4b`) não cabem
+  nele numa GTX 1060; use o `qwen3:4b-instruct-2507-q4_K_M`. Para ver por que um vídeo falhou:
+  `docker exec supoclip-postgres psql -U supoclip -d supoclip -x -c "select created_at, status, error_code, progress_message from tasks order by created_at desc limit 5"`.
+- **Whisper: "cannot reshape tensor of 0 elements" ou "The size of tensor a (...) must match".**
+  Erro do `openai-whisper` com marcação de palavras em áudio sem fala (edits com música, por
+  exemplo). Não é da instalação: use vídeos com fala.
+- **Não envie o mesmo vídeo do YouTube duas vezes seguidas.** Os dois downloads usam o mesmo
+  arquivo temporário e um quebra o outro (`No such file or directory: '/app/uploads/<id>.temp.mp4'`).
 - **Falha na instalação não deixa log.** Se um container não fica *healthy*, o TrueNAS apaga
   todos. O motivo fica em `/var/log/app_lifecycle.log`; para ver o log do container, rode o
   serviço sozinho com `docker run` (foi assim que o erro do `init.sql` apareceu).

@@ -90,3 +90,18 @@ A configuração final está em [`../ollama.yaml`](../ollama.yaml):
 - O Whisper do SupoClip continua na CPU: o PyTorch atual com CUDA tem as mesmas exigências de
   driver e já não inclui Pascal.
 - O qwen3 "pensa" antes de responder (bloco `<think>`); é normal e consome parte do contexto.
+
+## Qual modelo usar
+
+Os testes acima foram com o `qwen3:4b`, que é um modelo que "pensa": antes de responder, ele
+escreve um bloco `<think>` longo. No SupoClip isso foi fatal. Os dois primeiros vídeos do
+YouTube falharam com `AI analysis exceeded the 600s time budget`, porque o limite de 600 s por
+janela de análise é fixo no código do SupoClip, e o raciocínio somado às novas tentativas de
+corrigir o formato da resposta passa disso numa GTX 1060.
+
+Use o **`qwen3:4b-instruct-2507-q4_K_M`**: mesmo tamanho (~2,5 GB), mesma arquitetura (roda no
+Ollama 0.9.6), suporta *tools*, mas responde direto, sem o bloco de raciocínio.
+
+```bash
+docker exec ollama-gpu ollama pull qwen3:4b-instruct-2507-q4_K_M
+```
