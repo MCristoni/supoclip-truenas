@@ -86,29 +86,34 @@ if [ "$SKIP_BUILD" = false ]; then
   # instead, so the git checkout stays untouched.
   with_env() { awk -v line="$1" '{print} /^FROM / && !done {print line; done=1}' "$2"; }
 
-  # Each patches/*.py runs inside the backend image right after the source is copied in.
+  # Each patch in patches/<image>/ runs inside the image right after the source is copied in.
+  # Usage: with_patches <line prefix that copies the source> <interpreter> <patch dir>
   with_patches() {
     local line f
     while IFS= read -r line; do
       printf '%s\n' "$line"
       case "$line" in
-        "COPY src/"*)
-          for f in "$KIT"/patches/*.py; do
-            printf "RUN python3 - <<'PATCH'\n"; cat "$f"; printf 'PATCH\n'
+        "$1"*)
+          for f in "$3"/*; do
+            printf "RUN %s - <<'PATCH'\n" "$2"; cat "$f"; printf 'PATCH\n'
           done ;;
       esac
     done
   }
 
   echo "==> Building supoclip-backend:local (BACKEND_CPU_ONLY=$CPU_ONLY)"
-  with_env "ENV UV_LINK_MODE=copy" "$SRC/backend/Dockerfile" | with_patches | "${DOCKER[@]}" build -t supoclip-backend:local \
+  with_env "ENV UV_LINK_MODE=copy" "$SRC/backend/Dockerfile" \
+    | with_patches "COPY src/" python3 "$KIT/patches/backend" \
+    | "${DOCKER[@]}" build -t supoclip-backend:local \
     -f - \
     --build-arg BACKEND_CPU_ONLY="$CPU_ONLY" \
     "$SRC/backend"
 
   # NEXT_PUBLIC_* values are baked into the frontend bundle at build time.
   echo "==> Building supoclip-frontend:local"
-  with_env "ENV npm_config_package_import_method=copy" "$SRC/frontend/Dockerfile" | "${DOCKER[@]}" build -t supoclip-frontend:local \
+  with_env "ENV npm_config_package_import_method=copy" "$SRC/frontend/Dockerfile" \
+    | with_patches "COPY frontend/ ." node "$KIT/patches/frontend" \
+    | "${DOCKER[@]}" build -t supoclip-frontend:local \
     -f - --target runner \
     --build-arg NEXT_PUBLIC_API_URL="http://$NAS_IP:$BACKEND_PORT" \
     --build-arg NEXT_PUBLIC_APP_URL="http://$NAS_IP:$FRONTEND_PORT" \
