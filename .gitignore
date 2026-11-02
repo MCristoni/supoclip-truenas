@@ -1,0 +1,5 @@
+# Generated on the NAS; they hold passwords and keys
+secrets.env
+supoclip.yaml
+data/
+src/

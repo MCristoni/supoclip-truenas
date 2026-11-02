@@ -1,0 +1,92 @@
+# Ollama na GTX 1060 (Pascal) com TrueNAS 25.04
+
+**Resumo:** o Ollama atual não usa a GTX 1060 com o driver do TrueNAS 25.04. A solução é um app
+customizado com o Ollama **0.9.6**, que roda o `qwen3:4b` 100% na GPU. Investigação de
+02/11/2026.
+
+## O ambiente
+
+| Item | Valor |
+|---|---|
+| GPU | NVIDIA GeForce GTX 1060 6 GB (Pascal, compute capability 6.1) |
+| Driver | 550.142 (CUDA 12.4), o que vem no TrueNAS 25.04 |
+| RAM do NAS | 15 GiB, 8 núcleos |
+| Modelo | `qwen3:4b` (~2,5 GB) |
+
+## O problema
+
+Com o app **Ollama** do catálogo (v0.40.13), o modelo era morto por falta de memória
+(`llama-server process has terminated: signal: killed`; o `dmesg` mostra o OOM do cgroup no
+limite de 4096 MB). O motivo era rodar na CPU, não na GPU. O log diz por quê:
+
+```
+WARN "NVIDIA driver too old" device="NVIDIA GeForce GTX 1060 6GB" compute=6.1 driver=550 required_driver="570 or newer"
+```
+
+O Ollama exige driver 570+ para placas de compute 5.0–6.2 ([docs](https://docs.ollama.com/gpu)),
+porque as bibliotecas CUDA dele são compiladas com CUDA 12.8/13. O TrueNAS 25.04 traz o 550.
+
+## Por que não dá para atualizar o driver
+
+- O TrueNAS é um sistema fechado: o driver vem num pacote (sysext) da iXsystems, amarrado à
+  versão do sistema.
+- O **TrueNAS 25.10** traz o 580, mas na versão "open", que exige Turing (GTX 16xx) ou mais nova;
+  Pascal, Maxwell e Volta saíram oficialmente
+  ([notas 25.10](https://www.truenas.com/docs/scale/25.10/gettingstarted/versionnotes/)).
+- Existe um pacote da comunidade com o 580 proprietário para Pascal
+  ([truenas-community-sysexts](https://github.com/truenas-community-sysexts/nvidia-driver-support)),
+  mas é pré-release, com relatos contraditórios, e quebra a cada atualização.
+- O **TrueNAS 26** usa o driver 590, e a NVIDIA encerrou o suporte à série GTX 10 depois do 580.
+  Qualquer gambiarra no 25.10 seria um beco sem saída.
+
+**Não atualize o TrueNAS para 25.10/26 esperando que a GTX 1060 funcione melhor: ela para de
+funcionar.**
+
+## O que foi tentado (e não funcionou): Vulkan
+
+A imagem do Ollama traz um backend Vulkan, que não passa pela checagem do driver 570.
+
+| Passo | Resultado |
+|---|---|
+| Variável `NVIDIA_DRIVER_CAPABILITIES=all` | Recusada: o TrueNAS já define `all` sozinho quando a GPU é selecionada |
+| Montar `nvidia_icd.json` em `/etc/vulkan/icd.d` | O carregador acha o driver, mas o `libGLX_nvidia.so.0` não carrega: `libXext.so.6 => not found` |
+| Montar `libXext.so.6` (do Ubuntu 24.04) em `/usr/local/nvidia/lib` | Biblioteca resolve, mas `Could not get 'vkCreateInstance' via 'vk_icdGetInstanceProcAddr' for ICD libGLX_nvidia.so.0` |
+| Criar `/dev/nvidia-modeset` (`mknod ... c 195 254`) e passar ao container | Mesmo erro; só aparece o `llvmpipe` (emulação por software) |
+
+Conclusão: o driver do TrueNAS não entrega um Vulkan da NVIDIA que funcione dentro dos
+containers. O dispositivo `/dev/nvidia-modeset` criado à mão some no reboot e **não** foi
+cadastrado como Init Script. As pastas `supoclip/vulkan-icd` e `supoclip/vulkan-libs` podem ser
+apagadas.
+
+## O que funcionou: Ollama 0.9.6
+
+A versão 0.9.6 é anterior à checagem do driver 570. As bibliotecas CUDA dela também são 12.8,
+mas o CUDA 12.x é compatível entre versões menores, e o build inclui a arquitetura da placa
+(`CUDA.0.ARCHS=500,600,610,...`). Teste:
+
+```
+inference compute ... library=cuda variant=v12 compute=6.1 driver=12.4 name="NVIDIA GeForce GTX 1060 6GB"
+load_tensors: offloaded 37/37 layers to GPU
+qwen3:4b    5.1 GB    100% GPU
+```
+
+Ajuste da memória de vídeo: com 16k de contexto e cache em 16 bits, o total era 7,1 GB e o
+`ollama ps` mostrava `13%/87% CPU/GPU`. Com `OLLAMA_FLASH_ATTENTION=1` e
+`OLLAMA_KV_CACHE_TYPE=q8_0` (cache em 8 bits), ficou em **5,1 GB e 100% GPU**, com os mesmos 16k.
+
+A configuração final está em [`../ollama.yaml`](../ollama.yaml):
+- imagem fixa `ollama/ollama:0.9.6`, porta `30068:11434` (a mesma do app do catálogo, então o
+  SupoClip não muda);
+- `OLLAMA_CONTEXT_LENGTH=16384`, `OLLAMA_NUM_PARALLEL=1`, flash attention, cache `q8_0`;
+- GPU por `deploy.resources.reservations.devices` (driver `nvidia`), limite de 4 GB de RAM;
+- modelos em `/mnt/MIRROR 4TB POOL/ollama`.
+
+## Cuidados
+
+- **Nunca atualize a imagem** do `ollama-gpu`. Um app customizado não recebe atualização
+  automática do TrueNAS; mantenha assim.
+- Modelos novos lançados depois de meados de 2025 podem não rodar no 0.9.6 (ele não conhece as
+  arquiteturas). O `qwen3` roda.
+- O Whisper do SupoClip continua na CPU: o PyTorch atual com CUDA tem as mesmas exigências de
+  driver e já não inclui Pascal.
+- O qwen3 "pensa" antes de responder (bloco `<think>`); é normal e consome parte do contexto.

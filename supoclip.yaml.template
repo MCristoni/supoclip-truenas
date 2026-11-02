@@ -1,0 +1,189 @@
+# SupoClip for TrueNAS SCALE 25.04 (Apps > Discover Apps > ⋮ > Install via YAML).
+# Fully local: Whisper transcription in the worker, Ollama (official TrueNAS app) for clip selection.
+#
+# Do not paste this template. Run truenas/setup.sh first; it fills in the placeholders,
+# builds the images and writes the result to <APP_DIR>/supoclip.yaml.
+
+x-backend-env: &backend-env
+  PYTHONPATH: /app
+  PYTHONUNBUFFERED: "1"
+  SUPOCLIP_SERVICE: backend
+  DATABASE_URL: postgresql+asyncpg://supoclip:__DB_PASSWORD__@postgres:5432/supoclip
+  TEMP_DIR: /app/uploads
+  MEDIA_STORAGE: local
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  # Local transcription. tiny | base | small | medium | large | large-v3 (smaller = faster on CPU).
+  TRANSCRIPTION_PROVIDER: whisper
+  TRANSCRIPTION_LANGUAGE: ""
+  WHISPER_MODEL_SIZE: __WHISPER_MODEL__
+  # Local LLM through the TrueNAS Ollama app (API port 30068 by default; keep the /v1 suffix).
+  LLM: ollama:__OLLAMA_MODEL__
+  OLLAMA_BASE_URL: http://host.docker.internal:__OLLAMA_PORT__/v1
+  YOUTUBE_DOWNLOAD_PROVIDER: yt_dlp
+  SELF_HOST: "true"
+  BACKEND_AUTH_SECRET: __BACKEND_AUTH_SECRET__
+  APP_SETTINGS_ENCRYPTION_KEY: __APP_SETTINGS_ENCRYPTION_KEY__
+  CORS_ORIGINS: http://__NAS_IP__:__FRONTEND_PORT__
+  NEXT_PUBLIC_APP_URL: http://__NAS_IP__:__FRONTEND_PORT__
+  MAX_VIDEO_DURATION: "5400"
+  MAX_VIDEO_UPLOAD_BYTES: "4000000000"
+  QUEUED_TASK_TIMEOUT_SECONDS: "180"
+
+x-backend-volumes: &backend-volumes
+  - __APP_DIR__/data/uploads:/app/uploads
+  - __APP_DIR__/data/clips:/app/clips
+  - __APP_DIR__/data/whisper-cache:/root/.cache/whisper
+  - __APP_DIR__/src/backend/fonts:/app/fonts
+  - __APP_DIR__/src/backend/transitions:/app/transitions
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: supoclip-postgres
+    environment:
+      POSTGRES_DB: supoclip
+      POSTGRES_USER: supoclip
+      POSTGRES_PASSWORD: __DB_PASSWORD__
+    volumes:
+      - __APP_DIR__/data/postgres:/var/lib/postgresql/data
+      - __APP_DIR__/src/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supoclip -d supoclip"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      # First start runs initdb plus init.sql on spinning disks; failures here don't count.
+      start_period: 180s
+
+  redis:
+    image: redis:7-alpine
+    container_name: supoclip-redis
+    volumes:
+      - __APP_DIR__/data/redis:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  backend:
+    image: supoclip-backend:local
+    pull_policy: never
+    container_name: supoclip-backend
+    command: [".venv/bin/uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      # The browser uploads straight to this port, so it must be reachable from your LAN.
+      - "__BACKEND_PORT__:8000"
+    volumes: *backend-volumes
+    environment:
+      <<: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/db"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  worker:
+    image: supoclip-backend:local
+    pull_policy: never
+    container_name: supoclip-worker
+    command: [".venv/bin/arq", "src.workers.tasks.WorkerSettings"]
+    volumes: *backend-volumes
+    environment:
+      <<: *backend-env
+      SUPOCLIP_SERVICE: worker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", ".venv/bin/arq", "--check", "src.workers.tasks.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # NVIDIA GPU for Whisper: run setup.sh with --gpu, enable "Install NVIDIA Drivers"
+    # in Apps > Configuration > Settings, then uncomment:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Clip-studio "AI edit" queue. Upstream it calls Claude, so it does nothing useful
+  # without ANTHROPIC_API_KEY; kept so studio requests fail fast instead of hanging.
+  ai-worker:
+    image: supoclip-backend:local
+    pull_policy: never
+    container_name: supoclip-ai-worker
+    command: [".venv/bin/arq", "src.workers.ai_worker.AIWorkerSettings"]
+    volumes:
+      - __APP_DIR__/data/uploads:/app/uploads
+    environment:
+      <<: *backend-env
+      SUPOCLIP_SERVICE: worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", ".venv/bin/arq", "--check", "src.workers.ai_worker.AIWorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  frontend:
+    image: supoclip-frontend:local
+    pull_policy: never
+    container_name: supoclip-frontend
+    ports:
+      - "__FRONTEND_PORT__:3107"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_URL: http://__NAS_IP__:__BACKEND_PORT__
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_SELF_HOST: "true"
+      NEXT_PUBLIC_APP_URL: http://__NAS_IP__:__FRONTEND_PORT__
+      BETTER_AUTH_URL: http://__NAS_IP__:__FRONTEND_PORT__
+      BETTER_AUTH_SECRET: __BETTER_AUTH_SECRET__
+      BACKEND_AUTH_SECRET: __BACKEND_AUTH_SECRET__
+      APP_SETTINGS_ENCRYPTION_KEY: __APP_SETTINGS_ENCRYPTION_KEY__
+      DATABASE_URL: postgresql://supoclip:__DB_PASSWORD__@postgres:5432/supoclip
+      DISABLE_SIGN_UP: "false"
+      NEXT_PUBLIC_MAX_VIDEO_UPLOAD_BYTES: "4000000000"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3107/api/auth/get-session"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
