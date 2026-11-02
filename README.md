@@ -8,7 +8,7 @@ adaptada ao TrueNAS.
 | Arquivo | Para quê |
 |---|---|
 | [`setup.sh`](setup.sh) | Gera os segredos, cria as pastas de dados, faz o build das imagens e gera o `supoclip.yaml` |
-| [`patches/`](patches) | Correções aplicadas dentro da imagem do backend no build (o clone em `src/` fica intocado) |
+| [`patches/`](patches) | Correções do SupoClip aplicadas dentro das imagens no build (`backend/` em Python, `frontend/` em Node); o clone em `src/` fica intocado |
 | [`supoclip.yaml.template`](supoclip.yaml.template) | Os 6 containers do SupoClip, com marcadores que o `setup.sh` preenche |
 | [`ollama.yaml`](ollama.yaml) | App customizado do Ollama 0.9.6 com a GPU |
 | [`docs/ollama-gtx1060.md`](docs/ollama-gtx1060.md) | Por que o Ollama está fixo na 0.9.6 e tudo o que foi testado com a GPU |
@@ -84,7 +84,7 @@ para a CPU.
 ```bash
 cd "/mnt/MIRROR 4TB POOL/supoclip"
 git clone https://github.com/FujiwaraChoki/supoclip.git src
-rsync -a "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ./truenas/
+rsync -a --delete --exclude .git "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ./truenas/
 ```
 O kit chega ao NAS pelo Syncthing (`P:\supoclip-truenas` → `Projects/supoclip-truenas`). O
 `rsync` copia para fora da pasta sincronizada. Se a alteração não aparecer no NAS, clique em
@@ -100,7 +100,8 @@ O script:
 - gera os segredos uma única vez em `secrets.env` (rodar de novo mantém os mesmos);
 - deixa o código em `src/` legível por todos (`chmod -R a+rX`), por causa das ACLs do dataset;
 - faz o build de `supoclip-backend:local` (PyTorch só CPU) e `supoclip-frontend:local` (build de
-  produção com o IP do NAS embutido), forçando `uv` e `pnpm` a copiar arquivos em vez de clonar.
+  produção com o IP do NAS embutido), forçando `uv` e `pnpm` a copiar arquivos em vez de clonar e
+  aplicando as correções de `patches/` (o build para se alguma não se aplicar mais).
   O primeiro build leva 10–20 min;
 - escreve `supoclip.yaml`.
 
@@ -133,7 +134,7 @@ para `data/whisper-cache`.
 cd "/mnt/MIRROR 4TB POOL/supoclip/src"
 docker exec supoclip-postgres pg_dump -U supoclip supoclip > ../backup-$(date +%F).sql
 git pull
-rsync -a "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ../truenas/
+rsync -a --delete --exclude .git "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ../truenas/
 bash ../truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
 ```
 Depois, recrie os containers com as imagens novas: **Apps → supoclip → Edit → Save** (sem mudar
@@ -159,10 +160,16 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
 - **Whisper: "'NoneType' object is not subscriptable", "cannot reshape tensor of 0 elements" ou
   "The size of tensor a (...) must match".** O worker processa até 4 vídeos ao mesmo tempo com um
   único modelo Whisper, que não aguenta uso simultâneo; depois da primeira quebra, toda
-  transcrição falha até o worker reiniciar. O [`patches/whisper_thread_safety.py`](patches/whisper_thread_safety.py)
+  transcrição falha até o worker reiniciar. O [`patches/backend/whisper_thread_safety.py`](patches/backend/whisper_thread_safety.py)
   corrige isso (um vídeo por vez no Whisper e limpeza dos ganchos esquecidos). O `setup.sh` o
   aplica dentro da imagem do backend em todo build; se uma atualização do SupoClip mudar o trecho,
   o build para com um aviso. Na CPU, o Whisper `small` leva ~0,7 s por segundo de áudio.
+- **Legenda aparecendo antes da fala** (ex.: "Relax!" na tela 20 s antes de ser dito). O SupoClip
+  montava as linhas de legenda só pela contagem de palavras (4 por linha) e ignorava pausas; em
+  fala esparsa (gameplay) uma linha juntava palavras ditas com 20 s de diferença. Os
+  `patches/*/caption_pauses.*` quebram a linha também após uma pausa de mais de 1 s, com a mesma
+  regra no render dos clipes, na exportação do editor e na prévia do editor. Vale para clipes
+  gerados ou exportados depois do build; clipes antigos só mudam se forem exportados de novo.
 - **Não envie o mesmo vídeo do YouTube duas vezes seguidas.** Os dois downloads usam o mesmo
   arquivo temporário e um quebra o outro (`No such file or directory: '/app/uploads/<id>.temp.mp4'`).
 - **Falha na instalação não deixa log.** Se um container não fica *healthy*, o TrueNAS apaga
