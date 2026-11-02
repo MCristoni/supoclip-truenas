@@ -168,6 +168,10 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
 - **Falha na instalação não deixa log.** Se um container não fica *healthy*, o TrueNAS apaga
   todos. O motivo fica em `/var/log/app_lifecycle.log`; para ver o log do container, rode o
   serviço sozinho com `docker run` (foi assim que o erro do `init.sql` apareceu).
+- **O "tempo restante" de tarefas retomadas é absurdo** ("Cerca de 1613 min"). A interface
+  extrapola a partir de quando a tarefa foi criada, não de quando foi retomada; ignore. Tempo
+  real medido em 02/11/2026: um vídeo de 12 min levou ~15 min de ponta a ponta (3 min de render)
+  e gerou 4 clipes; dois vídeos ao mesmo tempo dividem o Whisper e cada um demora um pouco mais.
 - **O IP do NAS fica embutido no frontend.** Mudou IP ou porta: rode o `setup.sh` de novo
   (com build) e cole o YAML novo em **Edit**.
 - **O aviso amarelo "Importações do YouTube · Instável"** vem de uma linha que uma migration do
