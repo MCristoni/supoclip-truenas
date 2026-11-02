@@ -43,7 +43,8 @@ done
 [ -n "$NAS_IP" ] && [ -n "$APP_DIR" ] || usage
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo -i first)"
 SRC="$APP_DIR/src"
-TEMPLATE="$(cd "$(dirname "$0")" && pwd)/supoclip.yaml.template"
+KIT="$(cd "$(dirname "$0")" && pwd)"
+TEMPLATE="$KIT/supoclip.yaml.template"
 [ -f "$SRC/docker-compose.yml" ] || die "$SRC is not a SupoClip clone (git clone it there first)"
 [ -f "$TEMPLATE" ] || die "missing $TEMPLATE"
 
@@ -85,8 +86,22 @@ if [ "$SKIP_BUILD" = false ]; then
   # instead, so the git checkout stays untouched.
   with_env() { awk -v line="$1" '{print} /^FROM / && !done {print line; done=1}' "$2"; }
 
+  # Each patches/*.py runs inside the backend image right after the source is copied in.
+  with_patches() {
+    local line f
+    while IFS= read -r line; do
+      printf '%s\n' "$line"
+      case "$line" in
+        "COPY src/"*)
+          for f in "$KIT"/patches/*.py; do
+            printf "RUN python3 - <<'PATCH'\n"; cat "$f"; printf 'PATCH\n'
+          done ;;
+      esac
+    done
+  }
+
   echo "==> Building supoclip-backend:local (BACKEND_CPU_ONLY=$CPU_ONLY)"
-  with_env "ENV UV_LINK_MODE=copy" "$SRC/backend/Dockerfile" | "${DOCKER[@]}" build -t supoclip-backend:local \
+  with_env "ENV UV_LINK_MODE=copy" "$SRC/backend/Dockerfile" | with_patches | "${DOCKER[@]}" build -t supoclip-backend:local \
     -f - \
     --build-arg BACKEND_CPU_ONLY="$CPU_ONLY" \
     "$SRC/backend"
