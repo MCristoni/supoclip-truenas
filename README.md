@@ -8,6 +8,7 @@ adaptada ao TrueNAS.
 | Arquivo | Para quê |
 |---|---|
 | [`setup.sh`](setup.sh) | Gera os segredos, cria as pastas de dados, faz o build das imagens e gera o `supoclip.yaml` |
+| [`patches/`](patches) | Correções aplicadas dentro da imagem do backend no build (o clone em `src/` fica intocado) |
 | [`supoclip.yaml.template`](supoclip.yaml.template) | Os 6 containers do SupoClip, com marcadores que o `setup.sh` preenche |
 | [`ollama.yaml`](ollama.yaml) | App customizado do Ollama 0.9.6 com a GPU |
 | [`docs/ollama-gtx1060.md`](docs/ollama-gtx1060.md) | Por que o Ollama está fixo na 0.9.6 e tudo o que foi testado com a GPU |
@@ -135,8 +136,8 @@ git pull
 rsync -a "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ../truenas/
 bash ../truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
 ```
-Depois, **Apps → supoclip → Edit → Save** (sem mudar nada) para recriar os containers com as
-imagens novas. O `init.sql` só roda na primeira subida do banco: migrations novas em
+Depois, recrie os containers com as imagens novas: **Apps → supoclip → Edit → Save** (sem mudar
+nada) ou `midclt call -j app.redeploy supoclip`. O `init.sql` só roda na primeira subida do banco: migrations novas em
 `backend/migrations/` e `frontend/prisma/migrations/` precisam ser aplicadas à mão, como manda a
 seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
 
@@ -155,9 +156,13 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
   é fixo no código do SupoClip (`backend/src/ai.py`). Modelos que "pensam" (`qwen3:4b`) não cabem
   nele numa GTX 1060; use o `qwen3:4b-instruct-2507-q4_K_M`. Para ver por que um vídeo falhou:
   `docker exec supoclip-postgres psql -U supoclip -d supoclip -x -c "select created_at, status, error_code, progress_message from tasks order by created_at desc limit 5"`.
-- **Whisper: "cannot reshape tensor of 0 elements" ou "The size of tensor a (...) must match".**
-  Erro do `openai-whisper` com marcação de palavras em áudio sem fala (edits com música, por
-  exemplo). Não é da instalação: use vídeos com fala.
+- **Whisper: "'NoneType' object is not subscriptable", "cannot reshape tensor of 0 elements" ou
+  "The size of tensor a (...) must match".** O worker processa até 4 vídeos ao mesmo tempo com um
+  único modelo Whisper, que não aguenta uso simultâneo; depois da primeira quebra, toda
+  transcrição falha até o worker reiniciar. O [`patches/whisper_thread_safety.py`](patches/whisper_thread_safety.py)
+  corrige isso (um vídeo por vez no Whisper e limpeza dos ganchos esquecidos). O `setup.sh` o
+  aplica dentro da imagem do backend em todo build; se uma atualização do SupoClip mudar o trecho,
+  o build para com um aviso. Na CPU, o Whisper `small` leva ~0,7 s por segundo de áudio.
 - **Não envie o mesmo vídeo do YouTube duas vezes seguidas.** Os dois downloads usam o mesmo
   arquivo temporário e um quebra o outro (`No such file or directory: '/app/uploads/<id>.temp.mp4'`).
 - **Falha na instalação não deixa log.** Se um container não fica *healthy*, o TrueNAS apaga
