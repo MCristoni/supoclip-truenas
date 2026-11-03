@@ -36,8 +36,18 @@ comum com o original cadastrado como remoto `upstream`.
 
 - **Arrastar legendas na linha do tempo.** Arrastar o bloco de uma legenda move a linha no tempo;
   arrastar as bordas estica ou encolhe, redistribuindo o tempo das palavras. A linha não passa
-  das vizinhas. Pelo teclado: foco na borda e setas (0,05 s; com Shift, 0,5 s).
-  (`retimeCaptionGroup` em `document.ts`, faixa de legendas em `timeline.tsx`.)
+  das vizinhas. Um clique sem arrastar edita o texto. Pelo teclado: foco na borda e setas
+  (0,05 s; com Shift, 0,5 s). A faixa inteira segura o ponteiro durante o arraste, porque o bloco
+  é redesenhado no lugar novo a cada movimento. (`retimeCaptionGroup` em `document.ts`, faixa de
+  legendas em `timeline.tsx`.)
+- **Agrupamento manual de legendas.** Em "Palavras por legenda", a opção **Manual** parte das
+  linhas atuais e passa a obedecer só às quebras que você define: os botões **Dividir a legenda no
+  cursor** e **Juntar a legenda com a próxima**, na barra da linha do tempo, criam ou removem a
+  quebra (`lineStart` na palavra). Voltar para um número apaga as quebras manuais.
+- **Zoom da linha do tempo pela roda do mouse**, mantendo fixo o ponto sob o cursor; Shift+roda
+  rola para os lados. Os atalhos de zoom aproximam em torno do cursor de reprodução.
+- **Campos de tempo** (entrada/saída do segmento, B-roll e palavras da transcrição) só aplicam no
+  Enter ou ao sair do campo; Esc desfaz. Aceitam vírgula decimal e m:ss,cc.
 - **Tamanho da legenda na tela.** Já existia no original: passe o mouse sobre a legenda no vídeo
   e puxe um dos cantos azuis para mudar o tamanho daquela legenda; arraste o meio para mudar a
   posição.
@@ -48,14 +58,32 @@ comum com o original cadastrado como remoto `upstream`.
   botão de transição, que liga um fade de 0,3 s entre o segmento selecionado e o próximo. O fade
   escurece só o vídeo e o áudio do segmento; B-roll e textos ficam por cima, na prévia e na
   exportação. Os blocos mostram o fade como um degradê.
-- **Tradução de legendas por IA**, na aba Legendas: escolha o idioma e clique em Traduzir. A
-  tradução é feita pelo Ollama local (o mesmo modelo que escolhe os clipes), em lotes de 30
-  linhas. Um seletor alterna entre **Original**, **Traduzida** (substitui a legenda; as palavras
-  traduzidas se espalham pelo tempo da linha original) e **Ambas** (a tradução aparece embaixo,
-  menor). Cada linha traduzida pode ser corrigida à mão. Se o texto original mudar, aquela linha
-  fica sem tradução até você clicar em "Traduzir linhas novas".
-  (Endpoint `POST .../editor/translate` em `api/routes/editor.py`, `translate_caption_lines` em
-  `ai.py`, `display_words` no servidor e `displayWords` no editor.)
+- **Legenda principal e secundária, em qualquer idioma**, na aba Legendas → "Idiomas das
+  legendas". Cada uma pode ser o **Original** (a fala transcrita) ou uma tradução feita pelo
+  Ollama local; por exemplo, um vídeo em japonês com legenda principal em português e secundária
+  em inglês. Ao escolher um idioma, as linhas que faltam são traduzidas na hora (em lotes de 30).
+  A principal traduzida espalha as palavras pelo tempo da linha original (sem destacar a palavra
+  falada); a secundária aparece embaixo, menor. Cada tradução pode ser corrigida linha a linha.
+  Se o texto original de uma linha mudar, ela fica sem tradução até você clicar em Traduzir.
+  (Endpoint `POST .../editor/translate`, `translate_caption_lines` em `ai.py`, `display_words` no
+  servidor e `displayWords` no editor. Rascunhos salvos com o formato anterior, de um idioma só,
+  são convertidos ao abrir.)
+- **Atalhos no estilo de outros editores.** Um seletor no topo do editor (e na janela de atalhos,
+  tecla `?`) troca o layout: SupoClip, Adobe Premiere Pro, DaVinci Resolve, Final Cut Pro, VEGAS
+  Pro, Adobe After Effects e CapCut. A escolha fica salva no navegador. Os principais:
+
+  | Ação | SupoClip | Premiere | Resolve / Final Cut | VEGAS | After Effects | CapCut |
+  |---|---|---|---|---|---|---|
+  | Play / pausa | Espaço | Espaço, L / K | Espaço, L / K | Espaço | Espaço | Espaço |
+  | Quadro a quadro | ← → | ← → | ← → | ← → | Page Up / Down | ← → |
+  | Dividir no cursor | S | Ctrl+K | Ctrl+B | S | Ctrl+Shift+D | Ctrl+B |
+  | Entrada / saída | I / O | I / O | I / O | I / O | Alt+[ / Alt+] | Q / W |
+  | Corte anterior / próximo | — | ↑ / ↓ | ↑ / ↓ | Ctrl+← / → | J / K | — |
+  | Zoom da linha do tempo | = / - / \\ | = / - / \\ | Ctrl+= / Ctrl+- / Shift+Z | ↑ / ↓ | = / - / ; | Ctrl+= / Ctrl+- / Shift+Z |
+
+  Desfazer (Ctrl+Z), refazer (Ctrl+Shift+Z ou Ctrl+Y) e salvar (Ctrl+S) valem em todos; no Mac,
+  ⌘ no lugar de Ctrl. J/K/L não tocam de trás para frente (o player do navegador não faz isso):
+  J volta um segundo. (`frontend/src/lib/editor/shortcuts.ts`.)
 
 Velocidade e fades só saem na **exportação em segundo plano** (servidor): a exportação pelo
 navegador não tem como mudar a velocidade do áudio, então fica desativada nesses casos.
@@ -64,7 +92,7 @@ Testes novos: `backend/tests/unit/test_editor_time_effects.py` e
 `frontend/src/lib/editor/time-effects.test.ts`.
 
 Conferido no NAS em 03/11/2026: uma exportação com segmentos a 2x, 1x e 0,5x, fades e legenda
-bilíngue saiu com a duração esperada (5,0 s), com vídeo e áudio e preto nas pontas dos fades
+em dois idiomas saiu com a duração esperada (5,0 s), com vídeo e áudio e preto nas pontas dos fades
 (render em ~9 s). Traduzir 3 linhas para o português levou ~34 s com o modelo ainda frio; conte
 com cerca de 1 a 2 minutos para um clipe inteiro.
 
