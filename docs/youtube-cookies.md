@@ -52,6 +52,17 @@ recomenda, para o YouTube não trocar os cookies logo depois:
    em janelas anônimas). Salve como `cookies.txt` em Downloads.
 4. **Feche a janela anônima** sem sair da conta.
 
+Se a extensão não roda na janela anônima (no Chrome: `chrome://extensions` → Detalhes →
+"Permitir no modo anônimo"; no Edge: "Permitir no InPrivate"; às vezes uma política bloqueia),
+use um **perfil separado** do navegador no lugar dela. A janela anônima serve só para que nada
+mais use aquela sessão depois da exportação, e um perfil dedicado faz o mesmo:
+
+1. Crie um perfil novo (ícone do perfil → Adicionar), sem sincronizar.
+2. Instale a extensão nele, entre no YouTube com a conta secundária, abra
+   `https://www.youtube.com/robots.txt` e exporte.
+3. Feche as janelas desse perfil sem sair da conta e não abra mais o YouTube nele. Sair da conta
+   invalida os cookies exportados. Usar o YouTube nesse perfil faz o Google trocá-los com o tempo.
+
 ### Copiar para o NAS
 
 No PowerShell, com o seu usuário do NAS:
