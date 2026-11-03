@@ -40,6 +40,12 @@ comum com o original cadastrado como remoto `upstream`.
   (0,05 s; com Shift, 0,5 s). A faixa inteira segura o ponteiro durante o arraste, porque o bloco
   é redesenhado no lugar novo a cada movimento. (`retimeCaptionGroup` em `document.ts`, faixa de
   legendas em `timeline.tsx`.)
+- **Gestos do editor em HTTP puro.** O `crypto.randomUUID` só existe em contexto seguro (HTTPS
+  ou localhost); em `http://192.168.18.18:3107` ele não existe, e o `uid()` do editor quebrava
+  todo arraste da linha do tempo e do vídeo (legendas, B-roll, título, texto). Agora usa
+  `randomId()` de `frontend/src/lib/uuid.ts`, com fallback por `getRandomValues`. Testes de
+  componente não pegam isso sozinhos: o jsdom tem `randomUUID`, então
+  `timeline.test.tsx` o remove de propósito.
 - **Agrupamento manual de legendas.** Em "Palavras por legenda", a opção **Manual** parte das
   linhas atuais e passa a obedecer só às quebras que você define: os botões **Dividir a legenda no
   cursor** e **Juntar a legenda com a próxima**, na barra da linha do tempo, criam ou removem a
