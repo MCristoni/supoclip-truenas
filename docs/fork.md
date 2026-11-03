@@ -130,4 +130,28 @@ docker run --rm -v "$D/frontend:/app" -v supoclip-pnpm-store:/pnpm/store -w /app
   "npm i -g pnpm@10.27.0 && pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store && pnpm exec prisma generate && pnpm exec tsc --noEmit && pnpm exec vitest run src/lib/editor src/components/editor src/i18n"
 ```
 Rodar só uma parte da suíte do backend acusa "coverage failure": é o limite de cobertura do
-projeto, não um teste falhando.
+projeto, não um teste falhando. No frontend, rodar `vitest run src/lib` inteiro falha só no
+`changelog.test.ts`, porque a pasta `dev` não tem o `CHANGELOG.md`.
+
+## Reproduzir um bug da interface no navegador
+
+Os testes rodam no jsdom, que não é um navegador de verdade: ele tem APIs que o Chrome nega a
+páginas em HTTP puro (foi assim que o `crypto.randomUUID` passou nos testes e quebrou os arrastes
+em `http://192.168.18.18:3107`). Para ver a timeline num navegador real sem fazer login, há uma
+página de teste em [`tools/editor-harness`](../tools/editor-harness): ela monta só o componente
+`Timeline` com um rascunho salvo e registra os eventos de ponteiro e cada alteração embaixo dele.
+No console, `lines()` lista as palavras com seus tempos.
+
+```bash
+D="/mnt/MIRROR 4TB POOL/supoclip/dev/frontend"
+E="/mnt/MIRROR 4TB POOL/supoclip/data/uploads/editor/<pasta-do-clipe>"   # tem draft.json e asset.json
+mkdir -p "$D/harness"
+cp "/mnt/MIRROR 4TB POOL/supoclip/truenas/tools/editor-harness/"* "$E/draft.json" "$E/asset.json" "$D/harness/"
+V=$(cd "$D" && ls -d node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js | head -1)
+docker run -d --name tl-harness -p 5199:5199 -v "$D:/app" -w /app/harness node:22.23.4-bookworm-slim \
+  node "../$V" --config vite.config.ts
+```
+
+Abra `http://192.168.18.18:5199` (HTTP puro, como o SupoClip). O `node_modules` precisa já estar
+instalado pelo comando de testes acima; o Vite não fica na raiz do `node_modules` com pnpm, por
+isso o caminho pelo `.pnpm`. Ao terminar: `docker rm -f tl-harness` e apague `$D/harness`.
