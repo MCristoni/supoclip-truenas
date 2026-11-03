@@ -11,12 +11,13 @@ services:
       - "30068:11434"
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
-      # Transcript windows need more than Ollama's 4096-token default.
-      OLLAMA_CONTEXT_LENGTH: "16384"
+      # Transcript windows need more than Ollama's 4096-token default. A 12-min window in
+      # Portuguese is ~13k prompt tokens plus ~2-3k of answer; 16k cut answers off.
+      OLLAMA_CONTEXT_LENGTH: "24576"
       # One request at a time keeps a single context cache in the 6 GB of VRAM.
       OLLAMA_NUM_PARALLEL: "1"
-      # 8-bit context cache (needs flash attention): halves its size so 16k fits next to the
-      # model. With the default f16 cache Ollama put 13% of qwen3:4b on the CPU.
+      # 8-bit context cache (needs flash attention): halves its size so the context fits next
+      # to the model. With the default f16 cache Ollama put 13% of qwen3:4b on the CPU at 16k.
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: q8_0
       NVIDIA_VISIBLE_DEVICES: all
