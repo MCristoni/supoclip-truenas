@@ -77,7 +77,8 @@ Ajuste da memória de vídeo: com 16k de contexto e cache em 16 bits, o total er
 A configuração final está em [`../ollama.yaml`](../ollama.yaml):
 - imagem fixa `ollama/ollama:0.9.6`, porta `30068:11434` (a mesma do app do catálogo, então o
   SupoClip não muda);
-- `OLLAMA_CONTEXT_LENGTH=16384`, `OLLAMA_NUM_PARALLEL=1`, flash attention, cache `q8_0`;
+- `OLLAMA_CONTEXT_LENGTH=24576` (era 16384; veja abaixo), `OLLAMA_NUM_PARALLEL=1`, flash
+  attention, cache `q8_0`;
 - GPU por `deploy.resources.reservations.devices` (driver `nvidia`), limite de 4 GB de RAM;
 - modelos em `/mnt/MIRROR 4TB POOL/ollama`.
 
@@ -96,7 +97,7 @@ A configuração final está em [`../ollama.yaml`](../ollama.yaml):
 Os testes acima foram com o `qwen3:4b`, que é um modelo que "pensa": antes de responder, ele
 escreve um bloco `<think>` longo. No SupoClip isso foi fatal. Os dois primeiros vídeos do
 YouTube falharam com `AI analysis exceeded the 600s time budget`, porque o limite de 600 s por
-janela de análise é fixo no código do SupoClip, e o raciocínio somado às novas tentativas de
+janela de análise era fixo no código do SupoClip, e o raciocínio somado às novas tentativas de
 corrigir o formato da resposta passa disso numa GTX 1060.
 
 Use o **`qwen3:4b-instruct-2507-q4_K_M`**: mesmo tamanho (~2,5 GB), mesma arquitetura (roda no
@@ -105,3 +106,28 @@ Ollama 0.9.6), suporta *tools*, mas responde direto, sem o bloco de raciocínio.
 ```bash
 docker exec ollama-gpu ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
+
+## Análise lenta ou cortada (03/11/2026)
+
+Com o modelo instruct, dois vídeos do YouTube de ~20 min falharam de novo com "The AI analysis
+service took too long to respond". Medido no worker, com a transcrição em cache:
+
+- Uma janela de 12 min em português dá **~13.100 tokens de prompt** e ~1.900 de resposta: 15.000
+  de 16.384. Uma resposta um pouco maior passa do contexto, sai cortada, não valida, e o
+  pydantic-ai pede de novo. A chamada que deu certo levou 263 s; a que falhou, 7 min mais a
+  nova tentativa.
+- O Ollama atende **uma chamada por vez** (`OLLAMA_NUM_PARALLEL=1`, porque dois contextos não
+  cabem nos 6 GB). O SupoClip disparava as janelas de um vídeo, e os vídeos entre si, ao mesmo
+  tempo, e cada chamada contava seus 600 s desde o disparo, inclusive o tempo esperando na fila.
+
+O que mudou:
+
+- Contexto de **24.576** no `ollama.yaml`. Continua 100% na GPU: 6,1 GB no `ollama ps`, 4,6 de
+  6 GB no `nvidia-smi`.
+- O fork lê os limites do ambiente, e o `supoclip.yaml` os define: `LLM_MAX_CONCURRENCY=1`
+  (uma chamada ao modelo por vez no worker; o relógio de cada uma só começa quando ela chega à
+  GPU), `TRANSCRIPT_ANALYSIS_TIMEOUT_SECONDS=900` por janela, `RERANK_TIMEOUT_SECONDS=600` e
+  `ANALYSIS_TOTAL_TIMEOUT_SECONDS=5400` para todas as janelas de um vídeo (o job inteiro tem 3 h).
+
+Conta de tempo: ~4-5 min por janela de 12 min, então um vídeo de 1 h (6 janelas, mais a
+comparação final) leva uns 30 min só na análise. Vídeos enviados juntos esperam a vez.

@@ -31,6 +31,12 @@ comum com o original cadastrado como remoto `upstream`.
   `caption_line_starts`), na exportação do editor (`editor_document.py`) e na prévia
   (`frontend/src/lib/editor/document.ts`, `captionGroups`).
 - **`.gitattributes`** com LF, para o checkout do Windows servir direto para o build no Linux.
+- **Limites da análise por IA configuráveis.** `TRANSCRIPT_ANALYSIS_TIMEOUT_SECONDS`,
+  `RERANK_TIMEOUT_SECONDS`, `ANALYSIS_TOTAL_TIMEOUT_SECONDS` e `ANALYSIS_WINDOW_CONCURRENCY` vêm
+  do ambiente (os padrões do original não mudam), e `LLM_MAX_CONCURRENCY` limita as chamadas ao
+  modelo por processo; o prazo de cada chamada só corre depois que ela pega a vaga
+  (`_llm_slot` em `backend/src/ai.py`). Por quê e os valores usados: veja
+  [ollama-gtx1060.md](ollama-gtx1060.md#análise-lenta-ou-cortada-03112026).
 - **Cookies do YouTube.** Com `YOUTUBE_COOKIES_FILE`, toda chamada do yt-dlp (metadados,
   download, trechos, legendas) vai logada, cada uma com uma cópia do arquivo em memória
   (`cookie_params` em `backend/src/youtube_proxy.py`). É o que contorna o "Sign in to confirm
