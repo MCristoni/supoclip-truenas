@@ -37,6 +37,9 @@ comum com o original cadastrado como remoto `upstream`.
   modelo por processo; o prazo de cada chamada só corre depois que ela pega a vaga
   (`_llm_slot` em `backend/src/ai.py`). Por quê e os valores usados: veja
   [ollama-gtx1060.md](ollama-gtx1060.md#análise-lenta-ou-cortada-03112026).
+- **Meta de clipes que segue o teto.** Vídeos de até 15 min (uma passada só) pedem ao modelo o
+  teto de clipes mais 3 (`SINGLE_PASS_SPARE_SEGMENTS`), em vez de "2-5". Veja
+  [ollama-gtx1060.md](ollama-gtx1060.md#poucos-clipes-num-vídeo-curto-03112026).
 - **Cookies do YouTube.** Com `YOUTUBE_COOKIES_FILE`, toda chamada do yt-dlp (metadados,
   download, trechos, legendas) vai logada, cada uma com uma cópia do arquivo em memória
   (`cookie_params` em `backend/src/youtube_proxy.py`). É o que contorna o "Sign in to confirm

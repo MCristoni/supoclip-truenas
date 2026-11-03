@@ -131,3 +131,19 @@ O que mudou:
 
 Conta de tempo: ~4-5 min por janela de 12 min, então um vídeo de 1 h (6 janelas, mais a
 comparação final) leva uns 30 min só na análise. Vídeos enviados juntos esperam a vez.
+
+O limite de uma chamada por vez vale dentro do worker. Um script rodado à parte (um teste no
+container, por exemplo) disputa a GPU com as tarefas e as faz estourar o prazo. Não rode testes
+contra o Ollama com tarefas em andamento.
+
+## Poucos clipes num vídeo curto (03/11/2026)
+
+Um vídeo de 14 min saiu com 1 clipe só. O teto era 5: cerca de 1 clipe a cada 5 min, no
+mínimo 5 e no máximo `MAX_CLIPS` (`max_final_clips_for_duration` em `backend/src/ai.py`). Mas o
+teto só corta. Quem escolhe é o modelo, e o prompt do original pedia "2-5" para vídeos de até
+15 min, preferindo menos clipes e mais fortes. O qwen3 4B parava em 1.
+
+O fork agora pede, numa passada só, o teto mais 3 de reserva (5-8 para 14 min). Pede também que
+o modelo chegue ao mínimo quando a transcrição tiver momentos bons, sem completar com
+enchimento. As sobras servem de reserva quando um clipe é recusado pelo enquadramento. Vídeos
+mais longos seguem com 3-5 por janela de 12 min.
