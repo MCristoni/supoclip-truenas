@@ -63,6 +63,11 @@ navegador não tem como mudar a velocidade do áudio, então fica desativada nes
 Testes novos: `backend/tests/unit/test_editor_time_effects.py` e
 `frontend/src/lib/editor/time-effects.test.ts`.
 
+Conferido no NAS em 03/11/2026: uma exportação com segmentos a 2x, 1x e 0,5x, fades e legenda
+bilíngue saiu com a duração esperada (5,0 s), com vídeo e áudio e preto nas pontas dos fades
+(render em ~9 s). Traduzir 3 linhas para o português levou ~34 s com o modelo ainda frio; conte
+com cerca de 1 a 2 minutos para um clipe inteiro.
+
 ## Trazer atualizações do original
 
 No Windows:
