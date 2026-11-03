@@ -49,7 +49,8 @@ TEMPLATE="$KIT/supoclip.yaml.template"
 [ -f "$TEMPLATE" ] || die "missing $TEMPLATE"
 
 echo "==> Creating data folders under $APP_DIR/data"
-mkdir -p "$APP_DIR"/data/{postgres,redis,uploads,clips,whisper-cache}
+mkdir -p "$APP_DIR"/data/{postgres,redis,uploads,clips,whisper-cache,youtube}
+chmod 700 "$APP_DIR/data/youtube"   # cookies.txt there is a signed-in YouTube session
 # Files on an ACL dataset come out 770 root:root, and the images copy them as they are. Then
 # Postgres (uid 70) can't read init.sql ("Permission denied" during initdb) and Next.js (uid
 # 1001) can't list public/ ("EACCES: scandir '/app/public/blog'"). Rerun after every git pull.

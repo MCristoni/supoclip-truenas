@@ -17,6 +17,7 @@ O código vem do fork privado [MCristoni/supoclip](https://github.com/MCristoni/
 | [`ollama.yaml`](ollama.yaml) | App customizado do Ollama 0.9.6 com a GPU |
 | [`docs/ollama-gtx1060.md`](docs/ollama-gtx1060.md) | Por que o Ollama está fixo na 0.9.6 e tudo o que foi testado com a GPU |
 | [`docs/syncthing-nas.md`](docs/syncthing-nas.md) | Como o `P:\` sincroniza com o NAS, o que quebrou em 02/11/2026 e as regras para não repetir |
+| [`docs/youtube-cookies.md`](docs/youtube-cookies.md) | Links do YouTube falhando com "Sign in to confirm you're not a bot": por quê, e como pôr os cookies de uma conta |
 | [`tools/editor-harness`](tools/editor-harness) | Página de teste que abre só a linha do tempo do editor num navegador real, sem login (uso em `docs/fork.md`) |
 
 Os exemplos usam o pool `MIRROR 4TB POOL`, a pasta `/mnt/MIRROR 4TB POOL/supoclip` e o IP

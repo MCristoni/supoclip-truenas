@@ -21,6 +21,9 @@ x-backend-env: &backend-env
   LLM: ollama:__OLLAMA_MODEL__
   OLLAMA_BASE_URL: http://host.docker.internal:__OLLAMA_PORT__/v1
   YOUTUBE_DOWNLOAD_PROVIDER: yt_dlp
+  # cookies.txt of a signed-in YouTube account; used only when the file exists.
+  # YouTube answers this IP with "Sign in to confirm you're not a bot" without it.
+  YOUTUBE_COOKIES_FILE: /app/youtube/cookies.txt
   SELF_HOST: "true"
   BACKEND_AUTH_SECRET: __BACKEND_AUTH_SECRET__
   APP_SETTINGS_ENCRYPTION_KEY: __APP_SETTINGS_ENCRYPTION_KEY__
@@ -34,6 +37,7 @@ x-backend-volumes: &backend-volumes
   - __APP_DIR__/data/uploads:/app/uploads
   - __APP_DIR__/data/clips:/app/clips
   - __APP_DIR__/data/whisper-cache:/root/.cache/whisper
+  - __APP_DIR__/data/youtube:/app/youtube:ro
   - __APP_DIR__/src/backend/fonts:/app/fonts
   - __APP_DIR__/src/backend/transitions:/app/transitions
 

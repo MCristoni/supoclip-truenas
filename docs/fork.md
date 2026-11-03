@@ -31,6 +31,10 @@ comum com o original cadastrado como remoto `upstream`.
   `caption_line_starts`), na exportação do editor (`editor_document.py`) e na prévia
   (`frontend/src/lib/editor/document.ts`, `captionGroups`).
 - **`.gitattributes`** com LF, para o checkout do Windows servir direto para o build no Linux.
+- **Cookies do YouTube.** Com `YOUTUBE_COOKIES_FILE`, toda chamada do yt-dlp (metadados,
+  download, trechos, legendas) vai logada, cada uma com uma cópia do arquivo em memória
+  (`cookie_params` em `backend/src/youtube_proxy.py`). É o que contorna o "Sign in to confirm
+  you're not a bot" quando o Google marca o IP de casa. Veja [youtube-cookies.md](youtube-cookies.md).
 
 ### Recursos do editor
 
