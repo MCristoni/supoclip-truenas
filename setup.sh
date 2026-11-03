@@ -87,6 +87,8 @@ if [ "$SKIP_BUILD" = false ]; then
   with_env() { awk -v line="$1" '{print} /^FROM / && !done {print line; done=1}' "$2"; }
 
   # Each patch in patches/<image>/ runs inside the image right after the source is copied in.
+  # The fork (MCristoni/supoclip) carries its fixes in code, so these folders are usually
+  # absent; the hook stays for a quick fix on top of a plain upstream checkout.
   # Usage: with_patches <line prefix that copies the source> <interpreter> <patch dir>
   with_patches() {
     local line f
@@ -95,6 +97,7 @@ if [ "$SKIP_BUILD" = false ]; then
       case "$line" in
         "$1"*)
           for f in "$3"/*; do
+            [ -f "$f" ] || continue
             printf "RUN %s - <<'PATCH'\n" "$2"; cat "$f"; printf 'PATCH\n'
           done ;;
       esac

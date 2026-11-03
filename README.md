@@ -5,10 +5,14 @@ API: o Whisper transcreve dentro do worker do SupoClip e o Ollama, na GTX 1060, 
 Segue a seção "fully local" do [guia oficial](https://www.supoclip.com/blog/self-host-supoclip-docker#local),
 adaptada ao TrueNAS.
 
+O código vem do fork privado [MCristoni/supoclip](https://github.com/MCristoni/supoclip), branch
+`truenas`: o SupoClip original mais as correções e os recursos de editor descritos em
+[`docs/fork.md`](docs/fork.md).
+
 | Arquivo | Para quê |
 |---|---|
 | [`setup.sh`](setup.sh) | Gera os segredos, cria as pastas de dados, faz o build das imagens e gera o `supoclip.yaml` |
-| [`patches/`](patches) | Correções do SupoClip aplicadas dentro das imagens no build (`backend/` em Python, `frontend/` em Node); o clone em `src/` fica intocado |
+| [`docs/fork.md`](docs/fork.md) | O que o fork muda no SupoClip (correções e recursos do editor) e como trazer atualizações do original |
 | [`supoclip.yaml.template`](supoclip.yaml.template) | Os 6 containers do SupoClip, com marcadores que o `setup.sh` preenche |
 | [`ollama.yaml`](ollama.yaml) | App customizado do Ollama 0.9.6 com a GPU |
 | [`docs/ollama-gtx1060.md`](docs/ollama-gtx1060.md) | Por que o Ollama está fixo na 0.9.6 e tudo o que foi testado com a GPU |
@@ -34,7 +38,7 @@ worker chega ao Ollama por `host.docker.internal:30068`.
 
 | Dado | Onde fica |
 |---|---|
-| Código do SupoClip (clone do upstream) | `/mnt/MIRROR 4TB POOL/supoclip/src` |
+| Código do SupoClip (fork, branch `truenas`) | `P:\supoclip` no Windows → `Projects/supoclip` → copiado para `/mnt/MIRROR 4TB POOL/supoclip/src` |
 | Este kit no NAS | `/mnt/MIRROR 4TB POOL/supoclip/truenas` (copiado de `Projects/supoclip-truenas`) |
 | Banco, Redis, uploads, clipes, cache do Whisper | `/mnt/MIRROR 4TB POOL/supoclip/data/` |
 | Senhas e chaves geradas | `/mnt/MIRROR 4TB POOL/supoclip/secrets.env` (**faça backup**) |
@@ -81,14 +85,16 @@ para a CPU.
 
 ## 3. Código do SupoClip e este kit
 
+O código e o kit chegam ao NAS pelo Syncthing: `P:\supoclip` (checkout do fork, branch `truenas`)
+→ `Projects/supoclip`, e `P:\supoclip-truenas` → `Projects/supoclip-truenas`. O NAS não precisa
+de acesso ao GitHub. Copie os dois para fora da pasta sincronizada:
 ```bash
 cd "/mnt/MIRROR 4TB POOL/supoclip"
-git clone https://github.com/FujiwaraChoki/supoclip.git src
+rsync -a --delete --exclude .git --exclude node_modules --exclude .next "/mnt/MIRROR 4TB POOL/Projects/supoclip/" ./src/
 rsync -a --delete --exclude .git "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ./truenas/
 ```
-O kit chega ao NAS pelo Syncthing (`P:\supoclip-truenas` → `Projects/supoclip-truenas`). O
-`rsync` copia para fora da pasta sincronizada. Se a alteração não aparecer no NAS, clique em
-**Rescan** no SyncTrayzor.
+Se uma alteração não aparecer no NAS, clique em **Rescan** no SyncTrayzor. O checkout do Windows
+usa finais de linha LF (`.gitattributes` do fork), então serve direto para o build.
 
 ## 4. Build e geração do YAML
 
@@ -100,8 +106,7 @@ O script:
 - gera os segredos uma única vez em `secrets.env` (rodar de novo mantém os mesmos);
 - deixa o código em `src/` legível por todos (`chmod -R a+rX`), por causa das ACLs do dataset;
 - faz o build de `supoclip-backend:local` (PyTorch só CPU) e `supoclip-frontend:local` (build de
-  produção com o IP do NAS embutido), forçando `uv` e `pnpm` a copiar arquivos em vez de clonar e
-  aplicando as correções de `patches/` (o build para se alguma não se aplicar mais).
+  produção com o IP do NAS embutido), forçando `uv` e `pnpm` a copiar arquivos em vez de clonar.
   O primeiro build leva 10–20 min;
 - escreve `supoclip.yaml`.
 
@@ -130,13 +135,18 @@ para `data/whisper-cache`.
 
 ## Atualizar o SupoClip
 
-```bash
-cd "/mnt/MIRROR 4TB POOL/supoclip/src"
-docker exec supoclip-postgres pg_dump -U supoclip supoclip > ../backup-$(date +%F).sql
-git pull
-rsync -a --delete --exclude .git "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ../truenas/
-bash ../truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
-```
+1. No Windows, traga as novidades do original para o fork (detalhes em [`docs/fork.md`](docs/fork.md)):
+   ```bash
+   cd /p/supoclip && git fetch upstream && git merge upstream/main && git push
+   ```
+2. No NAS (como root), depois que o Syncthing sincronizar:
+   ```bash
+   cd "/mnt/MIRROR 4TB POOL/supoclip"
+   docker exec supoclip-postgres pg_dump -U supoclip supoclip > backup-$(date +%F).sql
+   rsync -a --delete --exclude .git --exclude node_modules --exclude .next "/mnt/MIRROR 4TB POOL/Projects/supoclip/" ./src/
+   rsync -a --delete --exclude .git "/mnt/MIRROR 4TB POOL/Projects/supoclip-truenas/" ./truenas/
+   bash truenas/setup.sh --ip 192.168.18.18 --dir "/mnt/MIRROR 4TB POOL/supoclip" --model qwen3:4b-instruct-2507-q4_K_M --whisper small
+   ```
 Depois, recrie os containers com as imagens novas: **Apps → supoclip → Edit → Save** (sem mudar
 nada) ou `midclt call -j app.redeploy supoclip`. O `init.sql` só roda na primeira subida do banco: migrations novas em
 `backend/migrations/` e `frontend/prisma/migrations/` precisam ser aplicadas à mão, como manda a
@@ -152,7 +162,7 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
   `770 root:root`, e as imagens copiam assim. Containers que não rodam como root quebram: o
   Postgres para em "init.sql: Permission denied" (fica *unhealthy* e o TrueNAS apaga o app) e o
   frontend reinicia em loop com "EACCES: scandir '/app/public/blog'". O `setup.sh` roda
-  `chmod -R a+rX src` antes do build; rode-o de novo depois de todo `git pull`.
+  `chmod -R a+rX src` antes do build; rode-o de novo depois de toda atualização do código.
 - **"AI analysis exceeded the 600s time budget".** O limite de 600 s por janela (e 1800 s no total)
   é fixo no código do SupoClip (`backend/src/ai.py`). Modelos que "pensam" (`qwen3:4b`) não cabem
   nele numa GTX 1060; use o `qwen3:4b-instruct-2507-q4_K_M`. Para ver por que um vídeo falhou:
@@ -160,16 +170,13 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
 - **Whisper: "'NoneType' object is not subscriptable", "cannot reshape tensor of 0 elements" ou
   "The size of tensor a (...) must match".** O worker processa até 4 vídeos ao mesmo tempo com um
   único modelo Whisper, que não aguenta uso simultâneo; depois da primeira quebra, toda
-  transcrição falha até o worker reiniciar. O [`patches/backend/whisper_thread_safety.py`](patches/backend/whisper_thread_safety.py)
-  corrige isso (um vídeo por vez no Whisper e limpeza dos ganchos esquecidos). O `setup.sh` o
-  aplica dentro da imagem do backend em todo build; se uma atualização do SupoClip mudar o trecho,
-  o build para com um aviso. Na CPU, o Whisper `small` leva ~0,7 s por segundo de áudio.
+  transcrição falha até o worker reiniciar. O fork corrige isso (um vídeo por vez no Whisper e
+  limpeza dos ganchos esquecidos). Na CPU, o Whisper `small` leva ~0,7 s por segundo de áudio.
 - **Legenda aparecendo antes da fala** (ex.: "Relax!" na tela 20 s antes de ser dito). O SupoClip
   montava as linhas de legenda só pela contagem de palavras (4 por linha) e ignorava pausas; em
-  fala esparsa (gameplay) uma linha juntava palavras ditas com 20 s de diferença. Os
-  `patches/*/caption_pauses.*` quebram a linha também após uma pausa de mais de 1 s, com a mesma
-  regra no render dos clipes, na exportação do editor e na prévia do editor. Vale para clipes
-  gerados ou exportados depois do build; clipes antigos só mudam se forem exportados de novo.
+  fala esparsa (gameplay) uma linha juntava palavras ditas com 20 s de diferença. O fork quebra a
+  linha também após uma pausa de mais de 1 s, com a mesma regra no render dos clipes, na
+  exportação do editor e na prévia do editor. Clipes antigos só mudam se forem exportados de novo.
 - **Não envie o mesmo vídeo do YouTube duas vezes seguidas.** Os dois downloads usam o mesmo
   arquivo temporário e um quebra o outro (`No such file or directory: '/app/uploads/<id>.temp.mp4'`).
 - **Falha na instalação não deixa log.** Se um container não fica *healthy*, o TrueNAS apaga
@@ -189,12 +196,13 @@ seção "Upgrades" do guia oficial. Nunca rode `docker compose down -v`.
   iSCSI que o Windows formata em NTFS: o TrueNAS não pode gravar nele. O `Projects` é um espelho
   "Receber Somente" do Syncthing: o que o SupoClip gravasse lá viraria "acréscimo local", e um
   "Reverter mudanças locais" apagaria banco e clipes. Veja [`docs/syncthing-nas.md`](docs/syncthing-nas.md).
-- **Não faça o build a partir do `P:\supoclip`.** O Git do Windows (`core.autocrlf=true`)
-  converteu o clone para CRLF, o que quebra scripts no Linux. Clone no NAS.
+- **Finais de linha.** O Git do Windows vem com `core.autocrlf=true`, que converte arquivos para
+  CRLF e quebra scripts no Linux. O fork tem um `.gitattributes` que força LF; num clone novo no
+  Windows, confira com `git ls-files --eol` antes de sincronizar.
 - **Ollama "connection refused" ou "model not found":** confira se o `ollama-gpu` está de pé na
   30068 e se o nome do modelo bate exatamente com `--model`.
 - **Limites do "100% local":** links do YouTube ainda precisam de internet (arquivos enviados
   não). O "AI edit" do estúdio chama o Claude e não funciona sem `ANTHROPIC_API_KEY`; a geração
-  de clipes não é afetada.
+  de clipes e a tradução de legendas (que usam o Ollama) não são afetadas.
 - **Exposição:** o app serve HTTP puro na rede local. Antes de expor na internet, coloque atrás
   de um proxy com HTTPS e defina `DISABLE_SIGN_UP` como `"true"` depois de criar sua conta.
